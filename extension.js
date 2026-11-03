@@ -8,6 +8,7 @@
 //   src/sidebar.js   … サイドバーのパネル
 //   src/update.js    … GitHub Releases からの自動更新
 //   src/resume.js    … 切替後に直前の会話を開き直す（会話の引継ぎ）
+//   src/share.js     … 別 PC との残量の共有（VS Code の「設定の同期」を利用）
 // このファイルはそれらを結線し、「切替 → 必要なら3択 → 再読み込み」の流れを担当する。
 
 const vscode = require('vscode');
@@ -20,6 +21,7 @@ const B = require('./src/busy');
 const statusbar = require('./src/statusbar');
 const update = require('./src/update');
 const resume = require('./src/resume');
+const share = require('./src/share');
 const { SidebarProvider } = require('./src/sidebar');
 
 // ===== 調整値 =====
@@ -62,8 +64,13 @@ function usageIntervalMin() {
 
 // ---------- 表示更新 ----------
 
+// 表示に使う残量。ローカルの取得結果に別 PC から届いた値を合わせ、リセット時刻を過ぎた枠は 0% にする
+function viewCache() {
+  return U.applyView(U.loadCache(), share.bySlot());
+}
+
 function getState() {
-  const cache = U.loadCache();
+  const cache = viewCache();
   const slots = A.listForView().map(s => ({ ...s, usage: cache[s.slot] || null }));
   const times = slots.map(s => s.usage?.fetchedAt || 0);
   return {
@@ -80,26 +87,30 @@ function getState() {
 }
 
 function refreshUI() {
-  try { statusbar.update(U.loadCache(), usageEnabled()); } catch { /* 表示だけなので無視 */ }
+  try { statusbar.update(viewCache(), usageEnabled()); } catch { /* 表示だけなので無視 */ }
   sidebar?.post();
 }
 
 // 残量を取得する。
 //   force   … true なら手動更新（キャッシュ・バックオフを無視）
 //   freshMs … 前回取得からこの時間以内なら取得しない。既定は間隔 1 回分
-//             （起動直後などは「前回から 5 分以上経っていれば 1 回だけ」取得する）
+//             （起動直後などは「前回から間隔（既定 10 分）以上経っていれば 1 回だけ」取得する）
 async function refreshUsage(force, freshMs = usageIntervalMin() * 60000) {
   if (!usageEnabled() || refreshing) return;
   refreshing = true;
   sidebar?.post();
-  try { await U.refreshAll(usageIntervalMin(), freshMs, force); } catch { /* 失敗はキャッシュに記録済み */ }
+  try {
+    const cache = await U.refreshAll(usageIntervalMin(), freshMs, force);
+    // 取得できた値を別 PC へ渡す（「設定の同期」で届く）
+    await share.publish(cache);
+  } catch { /* 失敗はキャッシュに記録済み */ }
   refreshing = false;
   refreshUI();
 }
 
 // ---------- 定時更新 ----------
-// setInterval で「起動から 5 分ごと」にすると取得時刻がバラバラかつ機械的に等間隔になるので、
-// 毎回「次の 5 の倍数分 ± ランダム秒」を計算して setTimeout を 1 回ずつ予約し直す。
+// setInterval で「起動から 10 分ごと」にすると取得時刻がバラバラかつ機械的に等間隔になるので、
+// 毎回「次の 10 の倍数分（間隔の設定値）± ランダム秒」を計算して setTimeout を 1 回ずつ予約し直す。
 
 let usageTimer = null;
 let lastSlotAt = 0; // 最後に実行した定時（ずらす前の時刻）。同じ定時を 2 回実行しないために覚えておく
@@ -107,9 +118,9 @@ let lastSlotAt = 0; // 最後に実行した定時（ずらす前の時刻）。
 // 次の定時と、そこまでの待ち時間（ミリ秒）を求める
 function nextSlot(intervalMin) {
   const now = Date.now();
-  // 今の「分」の 0 秒から 1 分ずつ進め、5 の倍数分かつ前回実行した定時より後のものを探す。
-  // 10:04:50 なら 10:05 が選ばれる（定時の直前でも飛ばさない）。
-  // 10:05:12 に 10:05 分を実行した直後なら、10:05 は実行済みなので 10:10 になる。
+  // 今の「分」の 0 秒から 1 分ずつ進め、間隔（既定 10）の倍数分かつ前回実行した定時より後のものを探す。
+  // 10:09:50 なら 10:10 が選ばれる（定時の直前でも飛ばさない）。
+  // 10:10:12 に 10:10 分を実行した直後なら、10:10 は実行済みなので 10:20 になる。
   const t = new Date(now);
   t.setSeconds(0, 0);
   while (t.getMinutes() % intervalMin !== 0 || t.getTime() <= lastSlotAt) t.setMinutes(t.getMinutes() + 1);
@@ -225,7 +236,7 @@ function doRegister() {
 
 // コマンドパレット用の一覧（サイドバーを使わない場合）。VS Code 標準のポップアップなのでメールは出さない
 async function doPick() {
-  const cache = U.loadCache();
+  const cache = viewCache();
   const pct = u => (u ? `${Math.round(u.pct)}%` : '--');
   const items = A.listForView().map(s => ({
     label: `${s.current ? '$(check)' : '$(account)'} ${s.label}`,
@@ -284,6 +295,7 @@ function activate(context) {
   extContext = context;
   // 起動時に一度同期（初回は今のアカウントを「登録1」として自動登録）
   try { A.sync(); } catch { /* ログイン情報が無い・読めない場合は未登録表示のまま */ }
+  share.init(context); // 別 PC との残量の共有（同期するキーを VS Code に登録）
 
   statusbar.create(context, 'claudeAccount.quickSwitch', 'claudeAccount.open');
 
@@ -327,15 +339,16 @@ function activate(context) {
 
   // サイドバーが見えている間だけ「処理中」表示を更新する（見えていないときはファイル走査しない）
   const busyTimer = setInterval(() => { if (sidebar.view?.visible) sidebar.post(); }, BUSY_TICK_MS);
-  // ステータスバーの「残り 3時間52分」は時間とともに減るので、定期的に描き直す（キャッシュを読むだけ）
+  // ステータスバーの「残り 3時間52分」は時間とともに減るので、定期的に描き直す（キャッシュを読むだけ）。
+  // 別 PC の値は「設定の同期」で globalState に届くだけで通知が無いが、この描き直し（サイドバーは上の busyTimer）で反映される
   const statusTimer = setInterval(() => {
-    try { statusbar.update(U.loadCache(), usageEnabled()); } catch { /* 表示だけなので無視 */ }
+    try { statusbar.update(viewCache(), usageEnabled()); } catch { /* 表示だけなので無視 */ }
   }, C.STATUS_TICK_MS);
   context.subscriptions.push({ dispose: () => { clearTimeout(usageTimer); clearInterval(busyTimer); clearInterval(statusTimer); } });
 
   refreshUI();
   refreshUsage(false); // 起動直後: 前回の取得から間隔以上経っていれば 1 回だけ取得
-  scheduleUsage();     // 以降は起動中だけ、毎時 5 の倍数分 ±20 秒に取得
+  scheduleUsage();     // 以降は起動中だけ、毎時 10 の倍数分（間隔の設定値）±20 秒に取得
   update.check(context, false); // 起動時の更新確認（設定オフ・前回確認から間もない場合は何もしない）
   // 切替による再読み込みの直後なら、直前の会話を開き直す（設定オフなら覚えていた情報を消すだけ）
   resume.restore(context, resumeEnabled());

@@ -2,7 +2,7 @@
   "name": "claude-account-switcher",
   "displayName": "Claude アカウント切替",
   "description": "Claude Code のログインアカウントをサイドバーからワンクリックで切り替え、各アカウントの残量（5時間枠・週枠）を表示する（ローカル用）",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },
@@ -39,9 +39,9 @@
         },
         "claudeAccount.usage.intervalMinutes": {
           "type": "number",
-          "default": 5,
+          "default": 10,
           "minimum": 2,
-          "description": "残量を取得する間隔（分）。起動中、毎時この倍数の分（既定 5 → :00, :05, :10 …）に ±20 秒ずらして取得する。2 未満は 2 として扱う"
+          "description": "残量を取得する間隔（分）。起動中、毎時この倍数の分（既定 10 → :00, :10, :20 …）に ±20 秒ずらして取得する。2 未満は 2 として扱う"
         },
         "claudeAccount.update.autoCheck": {
           "type": "boolean",

@@ -236,6 +236,6 @@ function beginAdd() {
 
 module.exports = {
   readText, writeText, credPath, oauthPath, labelOf,
-  getCurrent, listSavedSlots, listForView,
+  getCurrent, listSavedSlots, listForView, slotUuid,
   sync, switchTo, beginAdd
 };

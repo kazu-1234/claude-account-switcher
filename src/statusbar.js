@@ -73,7 +73,9 @@ function update(cache, usageEnabled) {
     const x = cache[s];
     const mark = s === cur ? '▶ ' : '';
     const err = x?.error ? `（${x.error}）` : '';
-    md.appendMarkdown(`${mark}${A.labelOf(s)}: 5時間 ${pctText(x?.fiveHour)} / 1週間 ${pctText(x?.weekly)}${err}\n\n`);
+    // 別 PC の値・リセット後の推定値なら、その旨を添える
+    const note = x?.remoteAt ? '（別の PC の値）' : (x?.fiveHour?.estimated || x?.weekly?.estimated ? '（推定）' : '');
+    md.appendMarkdown(`${mark}${A.labelOf(s)}: 5時間 ${pctText(x?.fiveHour)} / 1週間 ${pctText(x?.weekly)}${note}${err}\n\n`);
   }
   usageItem.tooltip = md;
   usageItem.show();

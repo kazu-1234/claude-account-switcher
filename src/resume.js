@@ -3,7 +3,7 @@
 // 会話ログ ~/.claude/projects/<ワークスペース>/<セッションID>.jsonl はアカウントに関係なく共通なので、
 // 切替前に「このワークスペースで最後に使っていた会話の ID」を覚えておき、再読み込み後にその ID で開き直せば、
 // これまでの内容を持ったまま新しいアカウントで会話を続けられる。
-// 開き直しには Claude Code 拡張の公式 URI ハンドラ（…/open?session=<ID>）を使う。
+// 開き直しには Claude Code 拡張のコマンド（公式 URI ハンドラ …/open?session=<ID> が中で呼んでいるもの）を使う。
 
 const vscode = require('vscode');
 const fs = require('fs');
@@ -94,14 +94,13 @@ async function restore(context, enabled) {
   if (!enabled || !saved.sessionId || Date.now() - saved.at > C.RESUME_MAX_AGE_MS) return;
 
   try {
-    // Claude Code 拡張が起動して URI を受け取れる状態になるまで待つ
+    // Claude Code 拡張が起動してコマンドを受け取れる状態になるまで待つ
     const ext = vscode.extensions.getExtension(C.CLAUDE_CODE_EXT_ID);
     if (!ext) return;
     await ext.activate();
     await new Promise(r => setTimeout(r, C.RESUME_DELAY_MS));
-    // uriScheme は VS Code なら "vscode"、Cursor なら "cursor"。既に開いていればそのタブが前に出るだけ
-    const uri = vscode.Uri.parse(`${vscode.env.uriScheme}://${C.RESUME_URI_PATH}?session=${encodeURIComponent(saved.sessionId)}`);
-    await vscode.env.openExternal(uri);
+    // Claude Code のコマンドで直接開く（ブラウザや OS は経由しない）。既に開いていればそのタブが前に出るだけ
+    await vscode.commands.executeCommand(C.RESUME_OPEN_COMMAND, saved.sessionId);
   } catch { /* 開けなくても切替自体は済んでいるので何もしない */ }
 }
 

@@ -5,10 +5,11 @@
 //   - 読み取り専用の API だけを使う
 //   - 取得結果は全ウィンドウ共通のキャッシュファイルに保存し、間隔内は再取得しない
 //   - 失敗が続いたら待ち時間を倍々に延ばす（指数バックオフ）
-//   - 使用中アカウントのトークンは「読むだけ」。更新（refresh）は Claude Code 本体に任せて競合させない
-//   - 使っていないアカウントは、期限切れのときだけ本体と同じ手順で refresh し、新しいトークンを必ず保存する
+//   - トークンは「読むだけ」。更新（refresh）は Claude Code 本体だけが行う
+//     （拡張が Claude Code を名乗ってトークンを取り直すと、外部ツールによる「なりすまし」に見えかねないため）
+//   - 使っていないアカウントは、保存済みトークンが期限内のときだけ取得し、切れていれば取得しない
+//     （使っていないアカウントの使用量は増えないので、前回の値とリセット時刻から表示できる。applyView を参照）
 
-const fs = require('fs');
 const C = require('./config');
 const A = require('./accounts');
 
@@ -75,62 +76,7 @@ function isExpired(oauth) {
   return !oauth || !oauth.expiresAt || oauth.expiresAt - C.TOKEN_EXPIRY_MARGIN_MS < Date.now();
 }
 
-// 複数ウィンドウが同時に同じ refresh token を使うと、片方が古いトークンを送ることになり
-// アカウントのログインが無効化されることがある。ファイルを「新規作成のみ（wx）」で開けた側だけが更新する。
-function tryLock() {
-  try {
-    const st = fs.statSync(C.REFRESH_LOCK_FILE);
-    if (Date.now() - st.mtimeMs > C.LOCK_STALE_MS) fs.unlinkSync(C.REFRESH_LOCK_FILE); // 落ちたウィンドウの残骸
-  } catch { /* ロックなし */ }
-  try {
-    fs.mkdirSync(C.ACCOUNTS_DIR, { recursive: true });
-    fs.closeSync(fs.openSync(C.REFRESH_LOCK_FILE, 'wx'));
-    return true;
-  } catch { return false; }
-}
-function unlock() { try { fs.unlinkSync(C.REFRESH_LOCK_FILE); } catch { /* 既に無い */ } }
-
-// 使っていないスロットのトークンを更新してスロットファイルへ保存する。戻り値: 新しい accessToken
-async function refreshSlot(slot) {
-  if (!tryLock()) throw new Error('他のウィンドウが更新中');
-  try {
-    // ロック取得までの間に別ウィンドウが更新済みかもしれないので読み直す
-    const file = A.credPath(slot);
-    const creds = readCreds(file);
-    const oauth = creds && creds.claudeAiOauth;
-    if (!oauth || !oauth.refreshToken) throw new Error('トークンなし');
-    if (!isExpired(oauth)) return oauth.accessToken;
-
-    let lastErr = '更新失敗';
-    for (const url of C.TOKEN_URLS) {
-      try {
-        const r = await httpJson(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: oauth.refreshToken, client_id: C.OAUTH_CLIENT_ID })
-        });
-        if (r.status === 200 && r.body && r.body.access_token) {
-          // refresh token は使うたびに新しいものに入れ替わる（ローテーション）ので、必ず保存し直す
-          oauth.accessToken = r.body.access_token;
-          if (r.body.refresh_token) oauth.refreshToken = r.body.refresh_token;
-          if (r.body.expires_in) oauth.expiresAt = Date.now() + r.body.expires_in * 1000;
-          A.writeText(file, JSON.stringify(creds));
-          return oauth.accessToken;
-        }
-        lastErr = `更新失敗 (${r.status})`;
-        // 400/401 は「この refresh token は使えない」意味なので、別 URL で再送しない（無駄打ち防止）
-        if (r.status === 400 || r.status === 401) break;
-      } catch (e) {
-        lastErr = '通信エラー';
-      }
-    }
-    throw new Error(lastErr);
-  } finally {
-    unlock();
-  }
-}
-
-// スロット 1 つ分の残量を取得する
+// スロット 1 つ分の残量を取得する。取得しなかった（使っていないアカウントのトークンが期限切れ）ときは null
 async function fetchSlot(slot, isActive) {
   let token;
   if (isActive) {
@@ -142,7 +88,9 @@ async function fetchSlot(slot, isActive) {
   } else {
     const oauth = (readCreds(A.credPath(slot)) || {}).claudeAiOauth;
     if (!oauth) throw new Error('未ログイン');
-    token = isExpired(oauth) ? await refreshSlot(slot) : oauth.accessToken;
+    // 期限切れなら取得しない（トークンの更新はしない）。表示は前回の値・別 PC の値・リセット時刻からの推定に任せる
+    if (isExpired(oauth)) return null;
+    token = oauth.accessToken;
   }
 
   const r = await httpJson(C.USAGE_URL, {
@@ -170,7 +118,14 @@ function refreshAll(intervalMin, freshMs, force) {
       if (!force && prev.nextTryAt && now < prev.nextTryAt) continue;
       try {
         const u = await fetchSlot(slot, slot === cur);
-        cache[slot] = { fetchedAt: Date.now(), fiveHour: u.fiveHour, weekly: u.weekly, error: null, failCount: 0 };
+        if (!u) {
+          // 取得しなかっただけなので失敗扱いにしない（前回の値はそのまま残し、エラー表示だけ消す）
+          cache[slot] = { ...prev, error: null, failCount: 0, nextTryAt: null };
+          continue;
+        }
+        // okAt … 実際に取得できた時刻。fetchedAt は失敗時も更新されるので、値の新しさの比較には okAt を使う
+        const at = Date.now();
+        cache[slot] = { fetchedAt: at, okAt: at, fiveHour: u.fiveHour, weekly: u.weekly, error: null, failCount: 0 };
       } catch (e) {
         const failCount = (prev.failCount || 0) + 1;
         // 失敗するたびに間隔を 2 倍（上限あり）。古い数値は残して「取得不可」と併記する
@@ -184,4 +139,33 @@ function refreshAll(intervalMin, freshMs, force) {
   return running;
 }
 
-module.exports = { loadCache, refreshAll };
+// ---------- 表示用の値 ----------
+
+// 1 つの枠（5時間 / 週）について、リセット時刻を過ぎていれば 0% とみなす。
+// 使っていない間は使用量が増えないので、前回の値のあとにリセットが来たなら今は 0% のはず（estimated = 推定の印）
+function afterReset(u) {
+  if (!u || !u.resetsAt) return u;
+  const t = new Date(u.resetsAt).getTime();
+  return t > Date.now() ? u : { pct: 0, resetsAt: null, estimated: true };
+}
+
+// ローカルのキャッシュと別 PC から届いた値（shared … { "<slot>": { okAt, fiveHour, weekly } }）を合わせ、
+// スロットごとに「新しく取得できた方」を採用してからリセットを反映した、表示用のキャッシュを返す。
+// remoteAt … 別 PC の値を使ったときの取得時刻（画面で「別の PC の値」と示すため）
+function applyView(cache, shared) {
+  const out = {};
+  const slots = new Set([...Object.keys(cache), ...Object.keys(shared || {})]);
+  for (const slot of slots) {
+    let e = cache[slot] ? { ...cache[slot] } : {};
+    const r = shared && shared[slot];
+    if (r && r.okAt && r.okAt > (e.okAt || 0)) {
+      e = { ...e, fiveHour: r.fiveHour, weekly: r.weekly, okAt: r.okAt, remoteAt: r.okAt, error: null };
+    }
+    e.fiveHour = afterReset(e.fiveHour);
+    e.weekly = afterReset(e.weekly);
+    out[slot] = e;
+  }
+  return out;
+}
+
+module.exports = { loadCache, refreshAll, applyView };

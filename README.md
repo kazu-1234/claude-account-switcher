@@ -6,6 +6,9 @@ VS Code / Cursor 内の Claude Code のログインアカウントを、サイ�
 - 左のアクティビティバーのアイコンからパネルを開き、「登録1」「登録2」…のカードの［切替］またはカードの枠を押して切り替え
 - 各アカウントの残量（5時間枠・週枠の使用率とリセットまでの時間・更新時刻／曜日）を表示
   - 例: `5時間 32%  あと 3時間12分（15:40 更新）`、`週 18%  あと 2日4時間（金 14:00 更新）`
+- 別の PC で使っているアカウントの残量も、VS Code の「設定の同期」経由で表示（「別の PC の値」と表示）
+  - 拡張は使っていないアカウントのトークンを更新しない。前回の取得のあとリセット時刻を過ぎた枠は 0%（推定）と表示
+  - 「設定の同期」をオンにし、同期の対象に「UI の状態」を含めておく必要がある。同期は数分おきなので少し遅れて届く
 - 右下のステータスバーの「登録N」を押しても切替（登録が 2 つなら即切替、3 つ以上なら一覧から選択）
 - 右下のステータスバーに、使用中アカウントの名前と残量（`3時間52分 32% · 1週間(金曜) 18%`）を常時表示
   - 5時間枠はリセットまでの残り時間、週枠はリセットされる曜日を表示
@@ -27,18 +30,21 @@ Claude Code のログイン情報（`~/.claude/.credentials.json` と `~/.claude
 `~/.claude/accounts/` にアカウントごとに保存し、切替時に差し替えます。
 保存形式は同梱外の `switch-account.ps1` と互換です。
 
+残量は、各 PC が実際に取得できた値（使用率・リセット時刻・取得時刻だけ）をアカウント ID ごとに globalState へ置き、
+「設定の同期」で他の PC と共有します。トークンやメールアドレスは同期しません。
+
 ## インストール
 ```
 npx @vscode/vsce package
-code --install-extension claude-account-switcher-0.4.0.vsix
-cursor --install-extension claude-account-switcher-0.4.0.vsix
+code --install-extension claude-account-switcher-0.5.0.vsix
+cursor --install-extension claude-account-switcher-0.5.0.vsix
 ```
 
 ## 設定
 | 設定 | 既定 | 内容 |
 |---|---|---|
 | `claudeAccount.usage.enabled` | `true` | 残量の取得・表示 |
-| `claudeAccount.usage.intervalMinutes` | `5` | 取得間隔（分、最小 2）。起動中、毎時この倍数の分に ±20 秒ずらして取得 |
+| `claudeAccount.usage.intervalMinutes` | `10` | 取得間隔（分、最小 2）。起動中、毎時この倍数の分に ±20 秒ずらして取得 |
 | `claudeAccount.update.autoCheck` | `true` | 起動時に新しい版を確認して通知（6 時間に 1 回まで） |
 | `claudeAccount.resume.enabled` | `true` | 切替後に直前の会話を自動で開き直す（会話の引継ぎ） |
 

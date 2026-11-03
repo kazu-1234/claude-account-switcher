@@ -55,7 +55,8 @@
     left.textContent = `${title} ${u ? Math.round(u.pct) + '%' : '--'}`;
     const right = document.createElement('span');
     right.className = 'muted';
-    right.textContent = u ? untilText(u.resetsAt, withWeekday) : '';
+    // estimated … 前回の取得のあとリセット時刻を過ぎたので 0% とみなした値（使っていない間は増えないため）
+    right.textContent = !u ? '' : (u.estimated ? 'リセット済み（推定）' : untilText(u.resetsAt, withWeekday));
     head.append(left, right);
 
     const track = document.createElement('div');
@@ -119,6 +120,13 @@
 
       if (state.usageEnabled && !s.pending) {
         card.append(bar('5時間', s.usage?.fiveHour, false), bar('週', s.usage?.weekly, true));
+        // 別の PC が取得した値を表示しているときは、いつの値かを示す（「設定の同期」で届いた値）
+        if (s.usage?.remoteAt) {
+          const note = document.createElement('div');
+          note.className = 'muted';
+          note.textContent = `別の PC の値（${hhmm(new Date(s.usage.remoteAt))} 取得）`;
+          card.append(note);
+        }
         if (s.usage?.error) {
           const err = document.createElement('div');
           err.className = 'err';
