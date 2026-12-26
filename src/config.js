@@ -7,6 +7,44 @@
 const path = require('path');
 const os = require('os');
 
+// ===== モデル別の単価（トークン使用量の API 換算に使う） =====
+// 100 万トークンあたりのドル。並びは [通常入力, キャッシュ書き込み5分, 同1時間, キャッシュ読み取り, 出力]。
+// 値は公式の料金ページのもの（2026-12-27 に確認）。新しいモデルが出たらここに 1 行足す。
+//   https://platform.claude.com/docs/en/about-claude/pricing
+// ここに無いモデルは 0 円にせず「単価不明」と表示する
+const MODEL_PRICES = {
+  'claude-fable-5-2':  [8, 10, 16, 0.20, 40],
+  'claude-mythos-5-2': [8, 10, 16, 0.20, 40],
+  'claude-fable-5-1':  [10, 12.5, 20, 0.25, 50],
+  'claude-mythos-5-1': [10, 12.5, 20, 0.25, 50],
+  'claude-fable-5':    [10, 12.5, 20, 1, 50],
+  'claude-mythos-5':   [10, 12.5, 20, 1, 50],
+  'claude-opus-5-6':   [4, 5, 8, 0.20, 20],
+  'claude-opus-5-5':   [4, 5, 8, 0.20, 20],
+  'claude-opus-5':     [5, 6.25, 10, 0.50, 25],
+  'claude-opus-4-8':   [5, 6.25, 10, 0.50, 25],
+  'claude-opus-4-7':   [5, 6.25, 10, 0.50, 25],
+  'claude-opus-4-6':   [5, 6.25, 10, 0.50, 25],
+  'claude-opus-4-5':   [5, 6.25, 10, 0.50, 25],
+  'claude-opus-4-1':   [15, 18.75, 30, 1.50, 75],
+  'claude-opus-4':     [15, 18.75, 30, 1.50, 75],
+  'claude-sonnet-5-6': [2, 2.5, 4, 0.10, 10],
+  'claude-sonnet-5-5': [2, 2.5, 4, 0.10, 10],
+  'claude-sonnet-5':   [2, 2.5, 4, 0.20, 10],
+  'claude-sonnet-4-6': [3, 3.75, 6, 0.30, 15],
+  'claude-sonnet-4-5': [3, 3.75, 6, 0.30, 15],
+  'claude-sonnet-4':   [3, 3.75, 6, 0.30, 15],
+  'claude-haiku-5-5':  [0.10, 0.125, 0.20, 0.01, 0.50],
+  'claude-haiku-4-5':  [1, 1.25, 2, 0.10, 5]
+};
+// 入力（キャッシュ分も含む）がこのトークン数を超えた応答は割高になるモデルと、その倍率
+const LONG_PROMPT = { 'claude-haiku-5-5': { over: 100000, times: 5 } };
+// 高速モード（usage.speed が "fast"）の倍率。ここに無いモデルの高速モードは「単価不明」にする
+const FAST_TIMES = {
+  'claude-fable-5-2': 2, 'claude-mythos-5-2': 2, 'claude-opus-5-6': 2, 'claude-opus-5-5': 2, 'claude-opus-5': 2
+};
+const US_ONLY_TIMES = 1.1;            // 米国内だけでの処理（usage.inference_geo が "us"）の倍率
+
 // ===== パス（Claude Code 本体のログイン情報の置き場所） =====
 // Claude Code は Windows では次の 2 か所にログイン情報を持つ。
 //   .credentials.json … OAuth トークン本体（accessToken / refreshToken / 期限）
@@ -61,6 +99,30 @@ const TOKEN_EXPIRY_MARGIN_MS = 60 * 1000; // 期限の 1 分前から「切れ�
 // 置くのは使用率・リセット時刻・取得時刻だけ（トークンやメールアドレスは置かない）
 const SHARE_KEY_PREFIX = 'claudeAccount.sharedUsage.';
 
+// ===== トークン使用量（会話の記録から集計） =====
+// 集計の保存先。ログイン情報のある accounts とは分ける。VS Code・Cursor の全ウィンドウで共通
+const TOKEN_DIR = path.join(CLAUDE_DIR, 'account-usage');
+const TOKEN_LEDGER_FILE = path.join(TOKEN_DIR, 'ledger.json');     // 読み終えた位置と日ごとの集計
+const TOKEN_LOCK_FILE = path.join(TOKEN_DIR, 'ledger.lock');       // 同時に集計するのを 1 つだけにする目印
+const TOKEN_SWITCH_LOG = path.join(TOKEN_DIR, 'switch-log.json');  // ログイン中のアカウントが変わった時刻の控え
+const TOKEN_PC_FILE = path.join(TOKEN_DIR, 'pc.json');             // この PC のランダムな ID
+const TOKEN_RATE_FILE = path.join(TOKEN_DIR, 'rate.json');         // ドル円レート
+const TOKEN_PERIODS = [1, 7, 30];                 // 画面で選べる期間（今日を含む直近の日数）
+const TOKEN_KEEP_DAYS = 40;                       // 日ごとの集計と応答 ID を残す日数（30 日表示に余裕を足した値）
+const TOKEN_TICK_MS = 60 * 1000;                  // 記録の増えた分を読む間隔
+const TOKEN_READ_CHUNK = 1024 * 1024;             // 1 回に読む大きさ。小さく区切って他の処理を止めないようにする
+const TOKEN_LOCK_STALE_MS = 3 * 60 * 1000;        // 更新がこの時間止まったロックは、落ちたウィンドウの残りとみなす
+const TOKEN_SWITCH_LOG_MAX = 500;                 // 控えに残す件数
+const DAY_OFFSET_MS = 9 * 60 * 60 * 1000;         // 日の区切りを日本時間の 0 時にするためのずれ（UTC+9）
+// 同期するキー。1 台の PC が 1 つを使う（最大 4 台）。固定の名前にする理由は tokenShare.js の説明を参照
+const TOKEN_SLOT_KEYS = [1, 2, 3, 4].map(n => `claudeAccount.tokenUsage.${n}`);
+const TOKEN_SHARE_DAYS = 30;                      // 同期する日数
+const TOKEN_SHARE_INTERVAL_MS = 10 * 60 * 1000;   // 同期用の値を書く間隔の下限
+const TOKEN_SLOT_EXPIRE_MS = 30 * 24 * 60 * 60 * 1000; // この期間更新の無い PC の場所は再利用する
+// ドル円レート（無料・登録不要）。通貨名以外は送らない
+const RATE_URL = 'https://api.frankfurter.dev/v2/rate/usd/jpy';
+const RATE_RETRY_MS = 60 * 60 * 1000;             // 取得に失敗したとき、次に試すまでの時間
+
 // ===== 自動更新（GitHub Releases） =====
 // 最新リリースの情報を返す GitHub API。tag_name（例 "v0.3.0"）と assets（.vsix の URL）を使う
 const UPDATE_API_URL = 'https://api.github.com/repos/kazu-1234/claude-account-switcher/releases/latest';
@@ -97,6 +159,10 @@ const RESUME_HEAD_BYTES = 64 * 1024;
 const WATCH_INTERVAL_MS = 1500;       // ファイル変化の確認間隔（fs.watchFile のポーリング）
 
 module.exports = {
+  MODEL_PRICES, LONG_PROMPT, FAST_TIMES, US_ONLY_TIMES,
+  TOKEN_DIR, TOKEN_LEDGER_FILE, TOKEN_LOCK_FILE, TOKEN_SWITCH_LOG, TOKEN_PC_FILE, TOKEN_RATE_FILE,
+  TOKEN_PERIODS, TOKEN_KEEP_DAYS, TOKEN_TICK_MS, TOKEN_READ_CHUNK, TOKEN_LOCK_STALE_MS, TOKEN_SWITCH_LOG_MAX, DAY_OFFSET_MS,
+  TOKEN_SLOT_KEYS, TOKEN_SHARE_DAYS, TOKEN_SHARE_INTERVAL_MS, TOKEN_SLOT_EXPIRE_MS, RATE_URL, RATE_RETRY_MS,
   CLAUDE_DIR, CRED_FILE, STATE_FILE, PROJECTS_DIR,
   ACCOUNTS_DIR, CURRENT_FILE, USAGE_CACHE_FILE, SWITCH_EVENT_FILE,
   LABEL_PREFIX, STATUS_PRIORITY, WARN_PERCENT, ERROR_PERCENT, STATUS_TICK_MS, WEEKDAYS,

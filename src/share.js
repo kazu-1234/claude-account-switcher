@@ -5,7 +5,7 @@
 // この PC で使っていないアカウントの残量も、トークンを更新せずに正しく表示できる。
 //
 // 注意:
-//   - 「設定の同期」がオフ、または同期の対象から「UI の状態」を外していると届かない（その場合はローカルの値だけで表示）
+//   - 「設定の同期」がオフ、または同期の対象から「拡張機能」を外していると届かない（その場合はローカルの値だけで表示）
 //   - 同期は数分おきなので、別 PC の値は少し遅れて届く
 //   - 置くのは使用率・リセット時刻・取得時刻だけ。トークン・メールアドレスは置かない
 
@@ -22,10 +22,12 @@ function slotUuids() {
   return A.listSavedSlots().map(slot => ({ slot, uuid: A.slotUuid(slot) })).filter(x => x.uuid);
 }
 
-// 同期するキーを VS Code に伝える。登録が増えたときにも呼び直す必要があるので、書き込みのたびに呼ぶ
+// 同期するキーを VS Code に伝える。登録が増えたときにも呼び直す必要があるので、書き込みのたびに呼ぶ。
+// setKeysForSync は毎回「全部のキー」で置き換わり、外したキーは同期先からも消える。
+// そのため、トークン使用量のキー（tokenShare.js が読み書きする）も必ずここで一緒に渡す
 function updateSyncKeys() {
   if (!ctx) return;
-  ctx.globalState.setKeysForSync(slotUuids().map(x => keyOf(x.uuid)));
+  ctx.globalState.setKeysForSync([...slotUuids().map(x => keyOf(x.uuid)), ...C.TOKEN_SLOT_KEYS]);
 }
 
 function init(context) {

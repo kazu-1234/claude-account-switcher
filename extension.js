@@ -9,6 +9,9 @@
 //   src/update.js    … GitHub Releases からの自動更新
 //   src/resume.js    … 切替後に直前の会話を開き直す（会話の引継ぎ）
 //   src/share.js     … 別 PC との残量の共有（VS Code の「設定の同期」を利用）
+//   src/tokens.js    … トークン使用量の集計（会話の記録を読む）
+//   src/cost.js      … トークン数の金額換算（単価・ドル円レート）
+//   src/tokenShare.js … トークン使用量の PC 間の共有
 // このファイルはそれらを結線し、「切替 → 必要なら3択 → 再読み込み」の流れを担当する。
 
 const vscode = require('vscode');
@@ -22,6 +25,9 @@ const statusbar = require('./src/statusbar');
 const update = require('./src/update');
 const resume = require('./src/resume');
 const share = require('./src/share');
+const T = require('./src/tokens');
+const cost = require('./src/cost');
+const tokenShare = require('./src/tokenShare');
 const { SidebarProvider } = require('./src/sidebar');
 
 // ===== 調整値 =====
@@ -32,6 +38,9 @@ const BUSY_TICK_MS = 3000;         // サイドバー表示中に「処理中」
 let sidebar;
 let switching = false;   // 切替処理中（ボタン連打防止）
 let refreshing = false;  // 残量取得中
+let tokenBusy = false;   // トークン使用量の集計中（このウィンドウ）
+let tokenError = false;  // 直前の集計が失敗したか
+let tokenSlotFull = false; // 同期の場所（4 台分）が埋まっていて送れないか
 let extVersion = '';     // この拡張の版（package.json の version）。サイドバーの設定の枠に表示する
 let extContext = null;   // activate で受け取る context。切替前に会話 ID を workspaceState へ保存するのに使う
 const activatedAt = Date.now();
@@ -82,8 +91,40 @@ function getState() {
     updatedAt: times.length ? Math.max(...times) : 0,
     autoUpdate: autoUpdateEnabled(),
     resume: resumeEnabled(),
-    version: extVersion
+    version: extVersion,
+    tokens: tokenView(slots)
   };
+}
+
+// トークン使用量の表示データ。期間ごとに「登録（全 PC の合計）」と「このパソコン（全アカウントの合計）」を作る
+function tokenView(slots) {
+  try {
+    const ledger = T.load();
+    if (!ledger.scannedAt) return { loading: !tokenError, error: tokenError };
+    const others = tokenShare.others();
+    const rate = cost.loadRate();
+    const periods = C.TOKEN_PERIODS.map(days => {
+      const from = T.firstDay(days);
+      const mine = T.byAccount(ledger, from); // { アカウント ID: { 日: 合計 } }
+      const sum = byDay => Object.values(byDay || {}).reduce(T.add, T.zero());
+      const accounts = slots.filter(s => !s.pending).map(s => {
+        const id = A.slotUuid(s.slot);
+        if (!id) return { label: s.label, total: null }; // アカウント ID が読めない登録
+        return { label: s.label, total: others.reduce((t, o) => T.add(t, tokenShare.totalFrom(o, id, from)), sum(mine[id])) };
+      });
+      const pc = Object.values(mine).reduce((t, byDay) => T.add(t, sum(byDay)), T.zero());
+      // 集計を始めた日が期間の途中なら、その日付を示す（PC が複数なら一番遅い日）
+      const since = [ledger.since, ...others.map(o => o.since || '')].sort().pop();
+      return { days, accounts, pc, since: since > from ? since : '' };
+    });
+    return {
+      periods, error: tokenError, slotFull: tokenSlotFull,
+      rate: rate.rate ? { value: rate.rate, date: rate.date } : null,
+      others: { count: others.length, at: others.length ? Math.max(...others.map(o => o.at)) : 0 }
+    };
+  } catch {
+    return { error: true }; // 使用量が出せなくても、アカウントの表示と切替は続ける
+  }
 }
 
 function refreshUI() {
@@ -106,6 +147,28 @@ async function refreshUsage(force, freshMs = usageIntervalMin() * 60000) {
   } catch { /* 失敗はキャッシュに記録済み */ }
   refreshing = false;
   refreshUI();
+}
+
+// ---------- トークン使用量 ----------
+
+// 記録の増えた分を集計し、レートの取得と別 PC への共有もまとめて行う。
+// どれかが失敗しても他の機能には影響させず、画面に出すだけにする
+async function refreshTokens() {
+  if (tokenBusy) return;
+  tokenBusy = true;
+  try {
+    await T.scan();
+    tokenError = false;
+  } catch { tokenError = true; }
+  try { await cost.ensureRate(T.dayOf(Date.now())); } catch { /* 前回のレートを使う */ }
+  try { tokenSlotFull = !(await tokenShare.publish(T.load())); } catch { /* 次回にまた書く */ }
+  tokenBusy = false;
+  sidebar?.post();
+}
+
+// ログイン中のアカウントが変わっていれば時刻を控える（使用量をアカウントごとに分けるため）
+function noteAccount() {
+  try { T.noteAccount(A.slotUuid(A.getCurrent())); } catch { /* 控えられなくても切替は続ける */ }
 }
 
 // ---------- 定時更新 ----------
@@ -190,6 +253,7 @@ async function doSwitch(slot) {
   sidebar?.post();
   try {
     A.switchTo(slot);
+    noteAccount();
     announceSwitch(slot);
   } catch (e) {
     switching = false;
@@ -285,6 +349,7 @@ async function onSwitchEvent() {
 function onCredentialChange() {
   if (switching) return; // 切替中の自分の書き込みには反応しない
   try { if (A.sync()) refreshUsage(false); } catch { /* 書き込み途中の読み取りなどは次回に任せる */ }
+  noteAccount(); // /login で変わった場合もここで拾う
   refreshUI();
 }
 
@@ -296,6 +361,8 @@ function activate(context) {
   // 起動時に一度同期（初回は今のアカウントを「登録1」として自動登録）
   try { A.sync(); } catch { /* ログイン情報が無い・読めない場合は未登録表示のまま */ }
   share.init(context); // 別 PC との残量の共有（同期するキーを VS Code に登録）
+  tokenShare.init(context);
+  noteAccount();
 
   statusbar.create(context, 'claudeAccount.quickSwitch', 'claudeAccount.open');
 
@@ -344,10 +411,12 @@ function activate(context) {
   const statusTimer = setInterval(() => {
     try { statusbar.update(viewCache(), usageEnabled()); } catch { /* 表示だけなので無視 */ }
   }, C.STATUS_TICK_MS);
-  context.subscriptions.push({ dispose: () => { clearTimeout(usageTimer); clearInterval(busyTimer); clearInterval(statusTimer); } });
+  const tokenTimer = setInterval(refreshTokens, C.TOKEN_TICK_MS);
+  context.subscriptions.push({ dispose: () => { clearTimeout(usageTimer); clearInterval(busyTimer); clearInterval(statusTimer); clearInterval(tokenTimer); } });
 
   refreshUI();
   refreshUsage(false); // 起動直後: 前回の取得から間隔以上経っていれば 1 回だけ取得
+  refreshTokens();     // トークン使用量（初回は全部の記録を読むので時間がかかる。待たずに進める）
   scheduleUsage();     // 以降は起動中だけ、毎時 10 の倍数分（間隔の設定値）±20 秒に取得
   update.check(context, false); // 起動時の更新確認（設定オフ・前回確認から間もない場合は何もしない）
   // 切替による再読み込みの直後なら、直前の会話を開き直す（設定オフなら覚えていた情報を消すだけ）

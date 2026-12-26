@@ -56,6 +56,15 @@ class SidebarProvider {
     <button id="refresh" class="secondary">残量を更新</button>
   </div>
   <div id="updated" class="muted"></div>
+  <!-- トークン使用量: 行は view.js が描く -->
+  <div class="settings">
+    <div class="token-head">
+      <div class="section-title">トークン使用量</div>
+      <div id="periods" class="periods"></div>
+    </div>
+    <div id="tokens"></div>
+    <div id="tokenNote" class="muted"></div>
+  </div>
   <!-- 設定の枠: 拡張の更新に関する操作をまとめる -->
   <div class="settings">
     <div class="section-title">設定</div>

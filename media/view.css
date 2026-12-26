@@ -60,6 +60,21 @@ body {
   border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
 }
 .section-title { font-weight: bold; }
+
+/* トークン使用量: 名前・金額・トークン数の 3 列。数字は右にそろえる */
+.token-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.periods { display: flex; gap: 4px; }
+.periods button { padding: 2px 8px; font-size: var(--font-small); }
+.token-row { display: grid; grid-template-columns: auto 1fr 4.5em; gap: var(--gap); padding: 2px 0; }
+.token-row span:first-child { white-space: nowrap; }
+.token-row span:not(:first-child) { white-space: pre-line; text-align: right; font-variant-numeric: tabular-nums; }
+/* 「このパソコン」は集計の範囲が違うので、線で区切る */
+.token-row.pc {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+}
+#tokenNote { white-space: pre-line; } /* 注記を 1 行ずつ改行して出す */
 .toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .toggle input { margin: 0; accent-color: var(--vscode-button-background); }
 

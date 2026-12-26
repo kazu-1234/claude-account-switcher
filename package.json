@@ -2,7 +2,7 @@
   "name": "claude-account-switcher",
   "displayName": "Claude アカウント切替",
   "description": "Claude Code のログインアカウントをサイドバーからワンクリックで切り替え、各アカウントの残量（5時間枠・週枠）を表示する（ローカル用）",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "local",
   "license": "MIT",
   "engines": { "vscode": "^1.90.0" },

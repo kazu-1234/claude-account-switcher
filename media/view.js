@@ -10,9 +10,14 @@
   const ERROR_PERCENT = 95;
   const TICK_MS = 30 * 1000; // 「あと◯時間」表示を描き直す間隔
   const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']; // Date.getDay() の 0=日 … 6=土
+  const DEFAULT_PERIOD = 30; // トークン使用量の期間の初期値（日数）
+  const PERIOD_LABELS = { 1: '今日', 7: '7日', 30: '30日' };
+  const TOKEN_KINDS = ['通常入力', 'キャッシュ書き込み（5分）', 'キャッシュ書き込み（1時間）', 'キャッシュ読み取り', '出力'];
   // ==================
 
   let state = null;
+  let period = DEFAULT_PERIOD;
+  let tokensDrawn = '';  // 前回描いた内容。同じなら描き直さない（マウスを乗せて出る内訳が消えないように）
 
   // 時刻を「15:40」の形に（2 桁ゼロ埋め）
   function hhmm(date) {
@@ -67,6 +72,73 @@
     track.append(fill);
     row.append(head, track);
     return row;
+  }
+
+  // トークン数を「15.8億」「1.2万」の形にする
+  function count(n) {
+    if (n >= 1e8) return `${(n / 1e8).toFixed(1)}億`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
+    return String(n);
+  }
+  function monthDay(day) { // "2026-12-10" → "12/10"
+    const [, m, d] = day.split('-');
+    return `${Number(m)}/${Number(d)}`;
+  }
+  // 金額。レートが一度も取れていなければドルで出す。単価が分からない分は 0 円にせず書き添える
+  function money(total, rate) {
+    const known = rate ? `¥${Math.round(total.usd * rate.value).toLocaleString()}` : `$${total.usd.toFixed(2)}`;
+    if (!total.unknown) return known;
+    const unknown = `単価不明 ${count(total.unknown)}トークン`;
+    return total.usd > 0 ? `${known}\n＋${unknown}` : unknown;
+  }
+
+  // 使用量の 1 行（名前・金額・トークン数）。内訳はマウスを乗せると出る
+  function tokenRow(label, total, rate, isPc) {
+    const row = document.createElement('div');
+    row.className = 'token-row' + (isPc ? ' pc' : '');
+    const cells = [label, total ? money(total, rate) : '--', total ? count(total.t.reduce((a, b) => a + b, 0)) : '--'];
+    for (const text of cells) {
+      const span = document.createElement('span');
+      span.textContent = text;
+      row.append(span);
+    }
+    if (total) row.title = TOKEN_KINDS.map((k, i) => `${k}: ${total.t[i].toLocaleString()}`).join('\n');
+    return row;
+  }
+
+  function renderTokens() {
+    const k = state.tokens || {};
+    const drawn = JSON.stringify([k, period]);
+    if (drawn === tokensDrawn) return;
+    tokensDrawn = drawn;
+    const box = $('tokens'), note = $('tokenNote'), buttons = $('periods');
+    box.textContent = '';
+    buttons.textContent = '';
+    if (!k.periods) {
+      note.textContent = k.loading ? '集計中…（初回は少し時間がかかります）' : '集計できません';
+      return;
+    }
+    for (const p of k.periods) {
+      const b = document.createElement('button');
+      b.textContent = PERIOD_LABELS[p.days] || `${p.days}日`;
+      b.className = p.days === period ? '' : 'secondary';
+      b.setAttribute('aria-pressed', String(p.days === period));
+      b.addEventListener('click', () => { period = p.days; renderTokens(); });
+      buttons.append(b);
+    }
+    const p = k.periods.find(x => x.days === period) || k.periods[k.periods.length - 1];
+    for (const a of p.accounts) box.append(tokenRow(a.label, a.total, k.rate, false));
+    box.append(tokenRow('このパソコン', p.pc, k.rate, true));
+
+    const lines = ['API換算の目安です。請求額ではありません'];
+    lines.push(k.rate ? `1ドル=${k.rate.value.toFixed(2)}円（${monthDay(k.rate.date)}）` : 'レートを取得できないためドルで表示');
+    lines.push(k.others.count
+      ? `登録の行は他のPC ${k.others.count}台を含む（最終 ${new Date(k.others.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`
+      : '他のPCの値はまだなく、このPCの分だけです');
+    if (p.since) lines.push(`${monthDay(p.since)}から集計`);
+    if (k.slotFull) lines.push('同期は4台までのため、このPCの値は他のPCに送られません');
+    if (k.error) lines.push('集計を更新できません（前回の値を表示中）');
+    note.textContent = lines.join('\n');
   }
 
   function render() {
@@ -141,6 +213,8 @@
     $('refresh').hidden = !state.usageEnabled;
     $('refresh').disabled = !!state.refreshing;
     $('updated').textContent = state.updatedAt ? `残量更新: ${new Date(state.updatedAt).toLocaleTimeString()}` : '';
+
+    renderTokens();
 
     // 設定の枠: チェックボックスは拡張側の設定値に合わせる（settings.json 側で変えた場合も追従）
     $('autoUpdate').checked = !!state.autoUpdate;
