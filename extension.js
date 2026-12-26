@@ -95,7 +95,7 @@ function getState() {
   };
 }
 
-// トークン使用量の表示データ。期間ごとに、登録ごとの「全体」「各デバイス」と、「このデバイス（全アカウントの合計）」を作る
+// トークン使用量の表示データ。期間ごとに、登録ごとの「全体（全デバイス）」「このデバイス」を作る
 function tokenView(slots) {
   try {
     const ledger = T.load();
@@ -109,15 +109,12 @@ function tokenView(slots) {
       const accounts = slots.filter(s => !s.pending).map(s => {
         const id = A.slotUuid(s.slot);
         if (!id) return { label: s.label, rows: [{ label: '全体', total: null }] }; // アカウント ID が読めない登録
-        // 名前は送られてこないので、他のデバイスは同期の場所の番号（1〜4）で呼ぶ。どのデバイスで見ても同じ番号になる
-        const devices = [{ label: 'このデバイス', total: sum(mine[id]) },
-          ...others.map(o => ({ label: `デバイス${o.no}`, total: tokenShare.totalFrom(o, id, from) }))];
-        return { label: s.label, rows: [{ label: '全体', total: devices.reduce((t, d) => T.add(t, d.total), T.zero()) }, ...devices] };
+        const all = others.reduce((t, o) => T.add(t, tokenShare.totalFrom(o, id, from)), sum(mine[id]));
+        return { label: s.label, rows: [{ label: '全体', total: all }, { label: 'このデバイス', total: sum(mine[id]) }] };
       });
-      const pc = Object.values(mine).reduce((t, byDay) => T.add(t, sum(byDay)), T.zero());
       // 集計を始めた日が期間の途中なら、その日付を示す（PC が複数なら一番遅い日）
       const since = [ledger.since, ...others.map(o => o.since || '')].sort().pop();
-      return { days, accounts, pc, since: since > from ? since : '' };
+      return { days, accounts, since: since > from ? since : '' };
     });
     return {
       periods, error: tokenError,

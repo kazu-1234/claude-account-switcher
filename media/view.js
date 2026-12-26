@@ -93,9 +93,9 @@
   }
 
   // 使用量の 1 行（名前・金額・トークン数）。内訳はマウスを乗せると出る
-  function tokenRow(label, total, rate, isPc) {
+  function tokenRow(label, total, rate) {
     const row = document.createElement('div');
-    row.className = 'token-row' + (isPc ? ' pc' : '');
+    row.className = 'token-row';
     const cells = [label, total ? money(total, rate) : '--', total ? count(total.t.reduce((a, b) => a + b, 0)) : '--'];
     for (const text of cells) {
       const span = document.createElement('span');
@@ -127,15 +127,14 @@
       buttons.append(b);
     }
     const p = k.periods.find(x => x.days === period) || k.periods[k.periods.length - 1];
-    // 登録ごとに、名前の下へ「全体」「このデバイス」「デバイスN」の行を並べる
+    // 登録ごとに、名前の下へ「全体」「このデバイス」の行を並べる
     for (const a of p.accounts) {
       const name = document.createElement('div');
       name.className = 'token-account';
       name.textContent = a.label;
       box.append(name);
-      for (const r of a.rows) box.append(tokenRow(r.label, r.total, k.rate, false));
+      for (const r of a.rows) box.append(tokenRow(r.label, r.total, k.rate));
     }
-    box.append(tokenRow('このデバイス', p.pc, k.rate, true));
 
     // 表の下に添える補足。必要なものだけを 1 行ずつ出す
     const lines = [];

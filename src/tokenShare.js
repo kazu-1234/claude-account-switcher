@@ -23,9 +23,9 @@ let ctx = null;
 function init(context) { ctx = context; }
 
 function slots() {
-  return C.TOKEN_SLOT_KEYS.map((key, i) => {
+  return C.TOKEN_SLOT_KEYS.map(key => {
     const v = ctx.globalState.get(key);
-    return { key, no: i + 1, v: v && v.pc && v.acc ? v : null };
+    return { key, v: v && v.pc && v.acc ? v : null };
   });
 }
 
@@ -42,7 +42,7 @@ async function publish(ledger) {
 
   const acc = {};
   for (const [id, days] of Object.entries(T.byAccount(ledger, T.firstDay(C.TOKEN_SHARE_DAYS)))) {
-    if (id === T.UNKNOWN) continue; // アカウント不明の分は「このデバイス」だけに出すので送らない
+    if (id === T.UNKNOWN) continue; // アカウント不明の分は、どの登録にも出さないので送らない
     acc[id] = {};
     for (const [day, x] of Object.entries(days)) acc[id][day] = [...x.t, Math.round(x.usd * USD_DIGITS) / USD_DIGITS, x.unknown];
   }
@@ -60,14 +60,14 @@ async function publish(ledger) {
   return true;
 }
 
-// 他の PC の値（no … 場所の番号 1〜4）。同じ PC の値が 2 つあれば新しい方だけを使う
+// 他の PC の値。同じ PC の値が 2 つあれば新しい方だけを使う
 function others() {
   if (!ctx) return [];
   const me = T.pcId(), byPc = new Map();
-  for (const { v, no } of slots()) {
+  for (const { v } of slots()) {
     if (!v || v.pc === me) continue;
     const old = byPc.get(v.pc);
-    if (!old || old.at < v.at) byPc.set(v.pc, { ...v, no });
+    if (!old || old.at < v.at) byPc.set(v.pc, v);
   }
   return [...byPc.values()];
 }

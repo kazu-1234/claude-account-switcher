@@ -65,18 +65,11 @@ body {
 .token-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .periods { display: flex; gap: 4px; }
 .periods button { padding: 2px 8px; font-size: var(--font-small); }
-.token-row { display: grid; grid-template-columns: auto 1fr 4.5em; gap: var(--gap); padding: 2px 0; }
+.token-row { display: grid; grid-template-columns: auto 1fr 4em; gap: 4px; padding: 2px 0 2px 1em; }
 .token-row span:first-child { white-space: nowrap; }
 .token-row span:not(:first-child) { white-space: pre-line; text-align: right; font-variant-numeric: tabular-nums; }
 /* 登録の名前。下の行は少し下げて、どの登録のものか分かるようにする */
 .token-account { font-weight: bold; margin-top: 6px; }
-.token-row:not(.pc) { padding-left: 1em; }
-/* 最後の「このデバイス」は集計の範囲が違うので、線で区切る */
-.token-row.pc {
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
-}
 #tokenNote { white-space: pre-line; } /* 注記を 1 行ずつ改行して出す */
 .toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .toggle input { margin: 0; accent-color: var(--vscode-button-background); }
