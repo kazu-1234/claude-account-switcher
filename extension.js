@@ -40,7 +40,6 @@ let switching = false;   // 切替処理中（ボタン連打防止）
 let refreshing = false;  // 残量取得中
 let tokenBusy = false;   // トークン使用量の集計中（このウィンドウ）
 let tokenError = false;  // 直前の集計が失敗したか
-let tokenSlotFull = false; // 同期の場所（4 台分）が埋まっていて送れないか
 let extVersion = '';     // この拡張の版（package.json の version）。サイドバーの設定の枠に表示する
 let extContext = null;   // activate で受け取る context。切替前に会話 ID を workspaceState へ保存するのに使う
 const activatedAt = Date.now();
@@ -96,7 +95,7 @@ function getState() {
   };
 }
 
-// トークン使用量の表示データ。期間ごとに「登録（全 PC の合計）」と「このデバイス（全アカウントの合計）」を作る
+// トークン使用量の表示データ。期間ごとに、登録ごとの「全体」「各デバイス」と、「このデバイス（全アカウントの合計）」を作る
 function tokenView(slots) {
   try {
     const ledger = T.load();
@@ -109,8 +108,11 @@ function tokenView(slots) {
       const sum = byDay => Object.values(byDay || {}).reduce(T.add, T.zero());
       const accounts = slots.filter(s => !s.pending).map(s => {
         const id = A.slotUuid(s.slot);
-        if (!id) return { label: s.label, total: null }; // アカウント ID が読めない登録
-        return { label: s.label, total: others.reduce((t, o) => T.add(t, tokenShare.totalFrom(o, id, from)), sum(mine[id])) };
+        if (!id) return { label: s.label, rows: [{ label: '全体', total: null }] }; // アカウント ID が読めない登録
+        // 名前は送られてこないので、他のデバイスは同期の場所の番号（1〜4）で呼ぶ。どのデバイスで見ても同じ番号になる
+        const devices = [{ label: 'このデバイス', total: sum(mine[id]) },
+          ...others.map(o => ({ label: `デバイス${o.no}`, total: tokenShare.totalFrom(o, id, from) }))];
+        return { label: s.label, rows: [{ label: '全体', total: devices.reduce((t, d) => T.add(t, d.total), T.zero()) }, ...devices] };
       });
       const pc = Object.values(mine).reduce((t, byDay) => T.add(t, sum(byDay)), T.zero());
       // 集計を始めた日が期間の途中なら、その日付を示す（PC が複数なら一番遅い日）
@@ -118,9 +120,8 @@ function tokenView(slots) {
       return { days, accounts, pc, since: since > from ? since : '' };
     });
     return {
-      periods, error: tokenError, slotFull: tokenSlotFull,
-      rate: rate.rate ? { value: rate.rate, date: rate.date } : null,
-      others: { count: others.length, at: others.length ? Math.max(...others.map(o => o.at)) : 0 }
+      periods, error: tokenError,
+      rate: rate.rate ? { value: rate.rate, date: rate.date } : null
     };
   } catch {
     return { error: true }; // 使用量が出せなくても、アカウントの表示と切替は続ける
@@ -161,7 +162,7 @@ async function refreshTokens() {
     tokenError = false;
   } catch { tokenError = true; }
   try { await cost.ensureRate(T.dayOf(Date.now())); } catch { /* 前回のレートを使う */ }
-  try { tokenSlotFull = !(await tokenShare.publish(T.load())); } catch { /* 次回にまた書く */ }
+  try { await tokenShare.publish(T.load()); } catch { /* 次回にまた書く */ }
   tokenBusy = false;
   sidebar?.post();
 }

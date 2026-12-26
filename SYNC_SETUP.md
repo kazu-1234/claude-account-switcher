@@ -11,7 +11,7 @@
 
 ```
 npx @vscode/vsce package
-code --install-extension claude-account-switcher-0.6.1.vsix
+code --install-extension claude-account-switcher-0.6.2.vsix
 ```
 
 インストールしたら、VS Code を再読み込みします（コマンドパレット → `Developer: Reload Window`）。
@@ -72,6 +72,6 @@ code --install-extension claude-account-switcher-0.6.1.vsix
   - すべての PC で手順 3 の「拡張機能」がオンか、同じアカウントでサインインしているかを確認する。
   - すべての PC で、拡張が同じ版になっているか確認する。
   - 別の PC で、VS Code を一度起動して 10 分以上使っているか確認する（取得は起動中だけ行われる）。
-- **トークン使用量に「同期は4台まで」と出る**: 共有できるのは 4 台までです。30 日以上使っていない PC の場所は自動で空きます。
+- **5 台目のトークン使用量が他の PC に出ない**: 共有できるのは 4 台までです。30 日以上使っていない PC の場所は自動で空きます。
 - **Cursor では同期されない**: Cursor は VS Code の「設定の同期」に対応していないため、Cursor 同士・VS Code と Cursor の間では共有されません。
 - **ずれが残る**: claude.ai（ブラウザ）やスマホで使った分は、その後にどこかの PC でそのアカウントを使うまで反映されません。

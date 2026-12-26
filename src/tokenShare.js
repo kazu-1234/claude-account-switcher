@@ -23,9 +23,9 @@ let ctx = null;
 function init(context) { ctx = context; }
 
 function slots() {
-  return C.TOKEN_SLOT_KEYS.map(key => {
+  return C.TOKEN_SLOT_KEYS.map((key, i) => {
     const v = ctx.globalState.get(key);
-    return { key, v: v && v.pc && v.acc ? v : null };
+    return { key, no: i + 1, v: v && v.pc && v.acc ? v : null };
   });
 }
 
@@ -60,14 +60,14 @@ async function publish(ledger) {
   return true;
 }
 
-// 他の PC の値。同じ PC の値が 2 つあれば新しい方だけを使う
+// 他の PC の値（no … 場所の番号 1〜4）。同じ PC の値が 2 つあれば新しい方だけを使う
 function others() {
   if (!ctx) return [];
   const me = T.pcId(), byPc = new Map();
-  for (const { v } of slots()) {
+  for (const { v, no } of slots()) {
     if (!v || v.pc === me) continue;
     const old = byPc.get(v.pc);
-    if (!old || old.at < v.at) byPc.set(v.pc, v);
+    if (!old || old.at < v.at) byPc.set(v.pc, { ...v, no });
   }
   return [...byPc.values()];
 }

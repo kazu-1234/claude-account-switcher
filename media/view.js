@@ -115,7 +115,7 @@
     box.textContent = '';
     buttons.textContent = '';
     if (!k.periods) {
-      note.textContent = k.loading ? '集計中…（初回は少し時間がかかります）' : '集計できません';
+      note.textContent = k.loading ? '集計中…' : '集計できません';
       return;
     }
     for (const p of k.periods) {
@@ -127,15 +127,21 @@
       buttons.append(b);
     }
     const p = k.periods.find(x => x.days === period) || k.periods[k.periods.length - 1];
-    for (const a of p.accounts) box.append(tokenRow(a.label, a.total, k.rate, false));
+    // 登録ごとに、名前の下へ「全体」「このデバイス」「デバイスN」の行を並べる
+    for (const a of p.accounts) {
+      const name = document.createElement('div');
+      name.className = 'token-account';
+      name.textContent = a.label;
+      box.append(name);
+      for (const r of a.rows) box.append(tokenRow(r.label, r.total, k.rate, false));
+    }
     box.append(tokenRow('このデバイス', p.pc, k.rate, true));
 
     // 表の下に添える補足。必要なものだけを 1 行ずつ出す
-    const lines = [k.rate ? `※ 1ドル=${k.rate.value.toFixed(2)}円（${monthDay(k.rate.date)}）で換算` : '※ レートを取得できないためドルで表示'];
-    if (k.others.count) lines.push(`登録の行は他のPC ${k.others.count}台を含む（最終 ${new Date(k.others.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`);
+    const lines = [];
+    if (k.rate) lines.push(`※ 1ドル=${k.rate.value.toFixed(2)}円で換算`);
     if (p.since) lines.push(`${monthDay(p.since)}から集計`);
-    if (k.slotFull) lines.push('同期は4台までのため、このPCの値は他のPCに送られません');
-    if (k.error) lines.push('集計を更新できません（前回の値を表示中）');
+    if (k.error) lines.push('集計を更新できません');
     note.textContent = lines.join('\n');
   }
 
