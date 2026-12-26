@@ -68,7 +68,7 @@ body {
 .token-row { display: grid; grid-template-columns: auto 1fr 4.5em; gap: var(--gap); padding: 2px 0; }
 .token-row span:first-child { white-space: nowrap; }
 .token-row span:not(:first-child) { white-space: pre-line; text-align: right; font-variant-numeric: tabular-nums; }
-/* 「このパソコン」は集計の範囲が違うので、線で区切る */
+/* 「このデバイス」は集計の範囲が違うので、線で区切る */
 .token-row.pc {
   margin-top: 4px;
   padding-top: 6px;

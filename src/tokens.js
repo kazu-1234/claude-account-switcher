@@ -19,7 +19,7 @@ const A = require('./accounts');
 const cost = require('./cost');
 
 const LEDGER_VERSION = 1;
-const UNKNOWN = '?'; // アカウントが分からない分。「このパソコン」の合計にだけ入れる
+const UNKNOWN = '?'; // アカウントが分からない分。「このデバイス」の合計にだけ入れる
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NEWLINE = 10;  // '\n' の文字コード
 // 行を JSON として読む前のふるい分け。大きな行の大半は関係ないので、これで読む量を減らす

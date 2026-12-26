@@ -128,13 +128,11 @@
     }
     const p = k.periods.find(x => x.days === period) || k.periods[k.periods.length - 1];
     for (const a of p.accounts) box.append(tokenRow(a.label, a.total, k.rate, false));
-    box.append(tokenRow('このパソコン', p.pc, k.rate, true));
+    box.append(tokenRow('このデバイス', p.pc, k.rate, true));
 
-    const lines = ['API換算の目安です。請求額ではありません'];
-    lines.push(k.rate ? `1ドル=${k.rate.value.toFixed(2)}円（${monthDay(k.rate.date)}）` : 'レートを取得できないためドルで表示');
-    lines.push(k.others.count
-      ? `登録の行は他のPC ${k.others.count}台を含む（最終 ${new Date(k.others.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`
-      : '他のPCの値はまだなく、このPCの分だけです');
+    // 表の下に添える補足。必要なものだけを 1 行ずつ出す
+    const lines = [k.rate ? `※ 1ドル=${k.rate.value.toFixed(2)}円（${monthDay(k.rate.date)}）で換算` : '※ レートを取得できないためドルで表示'];
+    if (k.others.count) lines.push(`登録の行は他のPC ${k.others.count}台を含む（最終 ${new Date(k.others.at).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}）`);
     if (p.since) lines.push(`${monthDay(p.since)}から集計`);
     if (k.slotFull) lines.push('同期は4台までのため、このPCの値は他のPCに送られません');
     if (k.error) lines.push('集計を更新できません（前回の値を表示中）');

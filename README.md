@@ -10,7 +10,7 @@ VS Code / Cursor 内の Claude Code のログインアカウントを、サイ�
   - 拡張は使っていないアカウントのトークンを更新しない。前回の取得のあとリセット時刻を過ぎた枠は 0%（推定）と表示
   - 「設定の同期」をオンにし、同期の対象に「拡張機能」を含めておく必要がある。同期は数分おきなので少し遅れて届く
 - トークン使用量を、API 換算の円（目安。請求額ではない）とトークン数で表示（今日・7日・30日で切り替え、日本時間の 0 時区切り）
-  - 「登録N」の行はそのアカウントの全 PC の合計（最大 4 台）、「このパソコン」の行はこの PC の全アカウントの合計
+  - 「登録N」の行はそのアカウントの全 PC の合計（最大 4 台）、「このデバイス」の行はこの PC の全アカウントの合計
   - 行にマウスを乗せると、通常入力・キャッシュ書き込み（5分・1時間）・キャッシュ読み取り・出力の内訳が出る
   - 単価表に無いモデルは「単価不明」と表示。Web 検索の回数料金は含まない
 - 右下のステータスバーの「登録N」を押しても切替（登録が 2 つなら即切替、3 つ以上なら一覧から選択）
@@ -44,8 +44,8 @@ Claude Code のログイン情報（`~/.claude/.credentials.json` と `~/.claude
 ## インストール
 ```
 npx @vscode/vsce package
-code --install-extension claude-account-switcher-0.6.0.vsix
-cursor --install-extension claude-account-switcher-0.6.0.vsix
+code --install-extension claude-account-switcher-0.6.1.vsix
+cursor --install-extension claude-account-switcher-0.6.1.vsix
 ```
 
 ## 設定

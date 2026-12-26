@@ -11,7 +11,7 @@
 
 ```
 npx @vscode/vsce package
-code --install-extension claude-account-switcher-0.6.0.vsix
+code --install-extension claude-account-switcher-0.6.1.vsix
 ```
 
 インストールしたら、VS Code を再読み込みします（コマンドパレット → `Developer: Reload Window`）。

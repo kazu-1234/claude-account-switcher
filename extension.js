@@ -96,7 +96,7 @@ function getState() {
   };
 }
 
-// トークン使用量の表示データ。期間ごとに「登録（全 PC の合計）」と「このパソコン（全アカウントの合計）」を作る
+// トークン使用量の表示データ。期間ごとに「登録（全 PC の合計）」と「このデバイス（全アカウントの合計）」を作る
 function tokenView(slots) {
   try {
     const ledger = T.load();

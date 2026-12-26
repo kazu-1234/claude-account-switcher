@@ -42,7 +42,7 @@ async function publish(ledger) {
 
   const acc = {};
   for (const [id, days] of Object.entries(T.byAccount(ledger, T.firstDay(C.TOKEN_SHARE_DAYS)))) {
-    if (id === T.UNKNOWN) continue; // アカウント不明の分は「このパソコン」だけに出すので送らない
+    if (id === T.UNKNOWN) continue; // アカウント不明の分は「このデバイス」だけに出すので送らない
     acc[id] = {};
     for (const [day, x] of Object.entries(days)) acc[id][day] = [...x.t, Math.round(x.usd * USD_DIGITS) / USD_DIGITS, x.unknown];
   }
